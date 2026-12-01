@@ -1,4 +1,5 @@
 import csv
+import re
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
@@ -14,10 +15,19 @@ from .qr import qr_svg
 
 LABEL_TYPES = {
     # kind: (label, width mm, height mm, qr mm)
-    "box": ("Storage box window", 100, 70, 28),
+    "box": ("Storage box window", 100, 70, 32),
     "binder": ("Lever arch binder spine", 58, 190, 46),
     "magazine": ("Magazine file front", 80, 150, 40),
 }
+
+
+BOX_ID_RE = re.compile(r"[A-Za-z0-9]+-[A-Za-z0-9-]+-\d{4}-\d{4,}")
+
+
+def extract_box_id(text):
+    """Accept a typed box ID, a scanned text QR ("BOX 06-... | ..."), or a scan-page link."""
+    m = BOX_ID_RE.search(text or "")
+    return m.group(0).upper() if m else (text or "").strip()
 
 
 def visible_boxes(user):
@@ -31,6 +41,7 @@ def visible_boxes(user):
 def dashboard(request):
     q = request.GET.get("q", "").strip()
     if q:
+        q = extract_box_id(q)
         box = visible_boxes(request.user).filter(box_id__iexact=q).first()
         if box:
             return redirect(box)
@@ -116,7 +127,7 @@ def labels(request):
     boxes = list(visible_boxes(request.user).filter(pk__in=ids).order_by("box_id"))
     name, w, h, qr_mm = LABEL_TYPES[kind]
     for b in boxes:
-        b.qr = qr_svg(b.scan_url, qr_mm)
+        b.qr = qr_svg(b.qr_payload, qr_mm)
     return render(request, "registry/labels.html", {"boxes": boxes, "kind": kind, "kind_name": name, "w": w, "h": h, "types": LABEL_TYPES, "ids": ",".join(map(str, ids))})
 
 

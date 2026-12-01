@@ -122,3 +122,11 @@ AGENCY_NAME = env("REGISTRY_AGENCY_NAME", "[AGENCY / UNIVERSITY NAME]")
 # Public address that QR codes point to, e.g. https://records.example.edu.ph
 # The scan page for a box is <REGISTRY_BASE_URL>/b/<box id>/
 REGISTRY_BASE_URL = env("REGISTRY_BASE_URL", "http://localhost:8000").rstrip("/")
+# What label QR codes contain:
+#   "text" (default) - the box details as plain text. Works with no server:
+#                      any phone camera shows the text. Use this offline.
+#   "link"           - a link to the box's scan page at REGISTRY_BASE_URL.
+#                      Use only once the app runs on a server phones can reach.
+REGISTRY_QR_MODE = env("REGISTRY_QR_MODE", "text").strip().lower()
+if REGISTRY_QR_MODE not in ("text", "link"):
+    raise RuntimeError("REGISTRY_QR_MODE must be 'text' or 'link'.")

@@ -7,7 +7,7 @@ from pathlib import Path
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from openpyxl import load_workbook
 
@@ -229,3 +229,52 @@ class ImportTests(TestCase):
     def test_dry_run_saves_nothing(self):
         call_command("import_register", str(PHASE1), "--dry-run", stdout=StringIO())
         self.assertEqual(Campus.objects.count(), 0)
+
+
+class OfflineModeTests(Base):
+    def test_text_qr_carries_details_without_a_server(self):
+        b = self.box()
+        self.assertTrue(b.qr_payload.startswith(f"BOX {b.box_id} | "))
+        self.assertIn("PROVISIONAL – DO NOT DISPOSE", b.qr_payload)
+        self.assertNotIn("http", b.qr_payload)
+
+    def test_confidential_text_qr_holds_only_the_id(self):
+        b = self.box(access="CONFIDENTIAL")
+        self.assertIn("CONFIDENTIAL - ask the Records Officer", b.qr_payload)
+        self.assertNotIn("Office memoranda", b.qr_payload)
+
+    def test_link_mode(self):
+        from django.test import override_settings
+        b = self.box()
+        with override_settings(REGISTRY_QR_MODE="link", REGISTRY_BASE_URL="https://records.example"):
+            self.assertEqual(b.qr_payload, f"https://records.example/b/{b.box_id}/")
+
+    def test_search_accepts_scanned_text_or_link(self):
+        from .views import extract_box_id
+        b = self.box()
+        self.client.force_login(self.custodian)
+        for q in (b.box_id.lower(), b.qr_payload, f"http://x/b/{b.box_id}/"):
+            self.assertEqual(extract_box_id(q), b.box_id)
+            r = self.client.get("/", {"q": q})
+            self.assertRedirects(r, b.get_absolute_url())
+
+
+class BackupTests(TransactionTestCase):
+    """Runs outside a wrapping transaction, like the real start-up backup."""
+
+    def test_backup_db_copies_data_and_keeps_newest(self):
+        campus = Campus.objects.create(code="06", name="Test")
+        Office.objects.create(campus=campus, code="ADMIN", name="Admin")
+        folder = Path(tempfile.mkdtemp())
+        (folder / "records-20000101-000000.sqlite3").write_bytes(b"old")
+        out = StringIO()
+        call_command("backup_db", "--to", str(folder), "--keep", "1", stdout=out)
+        files = list(folder.glob("records-*.sqlite3"))
+        self.assertEqual(len(files), 1)
+        self.assertIn("1 old backup(s) removed", out.getvalue())
+        import sqlite3
+        con = sqlite3.connect(files[0])
+        try:
+            self.assertEqual(con.execute("select count(*) from registry_office").fetchone()[0], 1)
+        finally:
+            con.close()

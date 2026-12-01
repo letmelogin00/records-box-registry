@@ -1,0 +1,4 @@
+# Offline / personal use on one computer (SQLite). No database server needed.
+Django>=5.2,<5.3
+segno>=1.6,<2
+openpyxl>=3.1,<4

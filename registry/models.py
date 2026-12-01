@@ -188,6 +188,20 @@ class Box(models.Model):
     def scan_url(self):
         return settings.REGISTRY_BASE_URL + self.get_absolute_url()
 
+    @property
+    def qr_payload(self):
+        """What the label's QR code contains (see REGISTRY_QR_MODE)."""
+        if settings.REGISTRY_QR_MODE == "link":
+            return self.scan_url
+        # Agency name is printed on the label, so it's left out to keep the code small.
+        head = f"BOX {self.box_id}"
+        if self.access == self.Access.CONFIDENTIAL:
+            return f"{head} | CONFIDENTIAL - ask the Records Officer"
+        parts = [head, self.series.title, self.dates_display, self.retention_line, self.disposal_text]
+        if self.location:
+            parts.append(f"Loc: {self.location}")
+        return " | ".join(parts)
+
     # --- retention --------------------------------------------------------
     @property
     def retention_years(self):

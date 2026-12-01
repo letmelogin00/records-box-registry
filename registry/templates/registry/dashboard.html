@@ -4,7 +4,7 @@
 <p class="sub">{{ AGENCY_NAME }}</p>
 
 <form class="card row" method="get" style="margin-bottom:16px">
-<label style="flex:1 1 260px">Go to box ID<input name="q" value="{{ q }}" placeholder="06-ADMIN-2026-0001" class="mono"></label>
+<label style="flex:1 1 260px">Go to box: type the ID, or scan a label with a USB QR scanner<input name="q" value="{{ q }}" placeholder="06-ADMIN-2026-0001" class="mono" autofocus></label>
 <button class="btn primary" type="submit" style="align-self:flex-end">Open</button>
 <a class="btn" style="align-self:flex-end" href="{% url 'admin:registry_box_add' %}">Add box</a>
 </form>

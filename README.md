@@ -6,13 +6,32 @@ print labels, scan a label to see its contents and location, log retrievals,
 and prepare disposal requests. This is Phase 2 of the Campus 06 pilot. It
 imports the Phase 1 spreadsheet directly.
 
+## Offline / personal use (start here)
+
+Runs on one computer with no server and no internet (internet is needed once, to install).
+
+1. Install Python 3.10+ from python.org (Windows: tick **"Add python.exe to PATH"**).
+2. Download this repository (Code → Download ZIP) and unzip it somewhere permanent, e.g. `Documents\records-box-registry`.
+3. **Windows:** double-click `start-offline.bat`. **Mac/Linux:** run `./start-offline.sh`.
+4. The first time, it installs what it needs and asks you to create a username and password.
+5. The browser opens http://127.0.0.1:8000/. Close the black window (or press Ctrl+C) to stop.
+
+What's different offline:
+- **QR codes carry the box details as text** (`REGISTRY_QR_MODE=text`, the default). Any phone camera shows the box ID, series, dates, retention and location, with no app and no network. Confidential boxes show only the ID. Scanning doesn't open the app, because there's no server for a phone to reach.
+- **Finding a box:** type its ID in the dashboard's "Go to box" field, or plug in a USB QR scanner (it types like a keyboard) and scan the label into that field.
+- **Only this computer can open the app.** It listens on 127.0.0.1 only.
+- **Backups:** every start saves a copy of the database to `backups/` and keeps the latest 30. That folder is on the same disk, so **also copy `backups/` to a USB drive or another computer regularly.** To back up straight to a drive: `python manage.py backup_db --to E:\records-backups`. To restore: stop the app, then copy a backup over `db.sqlite3`.
+- Your data is in `db.sqlite3` in this folder. When the web version goes live, the same data moves across, so nothing is retyped.
+
+Before switching to the web version later: set `REGISTRY_QR_MODE=link` and `REGISTRY_BASE_URL`, then reprint labels. Text-mode labels stay readable but won't open the app.
+
 ## What it does
 
 | Area | Where |
 |---|---|
 | Add/edit boxes, folders, series; movement log; disposal batches | `/admin/` (Django admin) |
 | Dashboard: counts, checked-out and overdue boxes, recent movements, jump to box ID | `/` |
-| Scan page that QR codes open; log retrieval / return from a phone | `/b/<box id>/` |
+| Box page (opened by a link QR on the web version, or from the dashboard search offline); log retrieval / return | `/b/<box id>/` |
 | Label printing: storage box 100×70 mm, binder spine 58×190 mm, magazine file 80×150 mm | Boxes list → select → "Print labels" action |
 | Boxes eligible for a Request for Authority to Dispose (+ CSV) | `/disposal/` |
 | Series inventory for the Records Inventory and Appraisal / draft RDS (+ CSV) | `/series-inventory/` |
@@ -97,8 +116,8 @@ nginx in front with TLS (serve `/static/` from `staticfiles/`), and set:
 python manage.py test registry
 ```
 
-21 tests cover box IDs, retention and approval rules, scan-page access, movements,
-disposal finalization, label rendering and the spreadsheet import. They pass on
+26 tests cover box IDs, retention and approval rules, scan-page access, movements,
+disposal finalization, label rendering, offline QR text, backups and the spreadsheet import. They pass on
 SQLite and PostgreSQL 16.
 
 ## Not built yet
