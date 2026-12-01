@@ -1,0 +1,231 @@
+import datetime
+import shutil
+import tempfile
+from io import StringIO
+from pathlib import Path
+
+from django.contrib.auth.models import Group, User
+from django.core.exceptions import ValidationError
+from django.core.management import call_command
+from django.test import TestCase
+from django.urls import reverse
+from openpyxl import load_workbook
+
+from .models import Box, Campus, DisposalBatch, Movement, Office, RecordSeries
+
+PHASE1 = Path(__file__).parent / "test_data" / "Records_Register_Campus06.xlsx"
+
+
+class Base(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("setup_roles", stdout=StringIO())
+        cls.campus = Campus.objects.create(code="06", name="Test campus")
+        cls.office = Office.objects.create(campus=cls.campus, code="admin", name="Administrative Office")
+        cls.series = RecordSeries.objects.create(code="S-001", title="Office memoranda", office=cls.office)
+
+        def user(name, group):
+            u = User.objects.create_user(name, password="x-test-pass-123", is_staff=True)
+            u.groups.add(Group.objects.get(name=group))
+            return u
+
+        cls.officer = user("officer", "Records Officer")
+        cls.custodian = user("custodian", "Records Custodian")
+        cls.viewer = user("viewer", "Viewer")
+
+    def box(self, **kw):
+        data = dict(campus=self.campus, office=self.office, year=2026, series=self.series,
+                    date_from=datetime.date(2019, 1, 1), date_to=datetime.date(2019, 12, 31))
+        data.update(kw)
+        return Box.objects.create(**data)
+
+    def approve(self, series, active=2, storage=3, source="GRDS", ref="[item]"):
+        series.retention_source = source
+        series.source_reference = ref
+        series.active_years, series.storage_years = active, storage
+        series.retention_status = RecordSeries.Status.APPROVED
+        series.full_clean()
+        series.save()
+
+
+class BoxIdTests(Base):
+    def test_ids_are_sequential_per_office_and_year(self):
+        a, b = self.box(), self.box()
+        c = self.box(year=2027)
+        self.assertEqual(self.office.code, "ADMIN")
+        self.assertEqual([a.box_id, b.box_id, c.box_id], ["06-ADMIN-2026-0001", "06-ADMIN-2026-0002", "06-ADMIN-2027-0001"])
+
+    def test_date_to_before_date_from_rejected(self):
+        b = Box(campus=self.campus, office=self.office, year=2026, series=self.series,
+                date_from=datetime.date(2020, 1, 1), date_to=datetime.date(2019, 1, 1))
+        with self.assertRaises(ValidationError):
+            b.full_clean(exclude=["box_id", "seq"])
+
+
+class RetentionTests(Base):
+    def test_provisional_never_disposable(self):
+        b = self.box()
+        self.assertEqual(b.disposal_text, "PROVISIONAL – DO NOT DISPOSE")
+        self.assertIsNone(b.eligible_year)
+        self.assertFalse(b.is_eligible_now(datetime.date(2099, 1, 1)))
+
+    def test_iso_procedure_cannot_be_approved(self):
+        s = RecordSeries(code="S-ISO", title="QMS", retention_source="ISO", source_reference="QP-01",
+                         active_years=1, storage_years=1, retention_status="APPROVED")
+        with self.assertRaises(ValidationError):
+            s.full_clean()
+
+    def test_approved_series_gives_eligible_year(self):
+        self.approve(self.series)
+        b = Box.objects.get(pk=self.box().pk)
+        self.assertEqual(b.eligible_year, 2024)
+        self.assertEqual(b.disposal_text, "Eligible for disposal after Dec 2024")
+        self.assertTrue(b.is_eligible_now(datetime.date(2025, 1, 1)))
+        self.assertFalse(b.is_eligible_now(datetime.date(2024, 6, 1)))
+
+    def test_permanent(self):
+        self.series.final_disposition = "PERMANENT"
+        self.series.save()
+        self.assertEqual(self.box().disposal_text, "PERMANENT – DO NOT DISPOSE")
+
+
+class ScanAccessTests(Base):
+    def test_public_box_open_to_anyone(self):
+        b = self.box(access="PUBLIC")
+        self.assertEqual(self.client.get(b.get_absolute_url()).status_code, 200)
+
+    def test_restricted_box_needs_sign_in(self):
+        b = self.box(access="RESTRICTED")
+        r = self.client.get(b.get_absolute_url())
+        self.assertEqual(r.status_code, 401)
+        self.assertNotContains(r, "Office memoranda", status_code=401)
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.get(b.get_absolute_url()).status_code, 200)
+
+    def test_confidential_hidden_from_viewer(self):
+        b = self.box(access="CONFIDENTIAL")
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.get(b.get_absolute_url()).status_code, 403)
+        self.client.force_login(self.custodian)
+        self.assertEqual(self.client.get(b.get_absolute_url()).status_code, 200)
+
+    def test_unknown_box_404(self):
+        self.assertEqual(self.client.get("/b/NOPE/").status_code, 404)
+
+
+class MovementTests(Base):
+    def test_retrieve_and_return_update_status(self):
+        b = self.box()
+        self.client.force_login(self.custodian)
+        url = reverse("registry:log_movement", args=[b.box_id])
+        self.client.post(url, {"action": "RETRIEVED", "person": "J. Dela Cruz"})
+        b.refresh_from_db()
+        self.assertEqual(b.status, Box.Status.CHECKED_OUT)
+        self.client.post(url, {"action": "RETRIEVED", "person": "Someone else"})
+        self.assertEqual(b.movements.filter(action="RETRIEVED").count(), 1)
+        self.client.post(url, {"action": "RETURNED"})
+        b.refresh_from_db()
+        self.assertEqual(b.status, Box.Status.IN_STORAGE)
+
+    def test_viewer_cannot_log(self):
+        b = self.box()
+        self.client.force_login(self.viewer)
+        r = self.client.post(reverse("registry:log_movement", args=[b.box_id]), {"action": "RETRIEVED", "person": "x"})
+        self.assertEqual(r.status_code, 403)
+
+    def test_retrieval_needs_person(self):
+        with self.assertRaises(ValidationError):
+            Movement(box=self.box(), action="RETRIEVED").full_clean()
+
+
+class DisposalTests(Base):
+    def test_finalize_requires_authority_and_eligibility(self):
+        self.approve(self.series)
+        eligible = self.box()
+        not_yet = self.box(date_to=datetime.date(2099, 12, 31), date_from=datetime.date(2099, 1, 1))
+        batch = DisposalBatch.objects.create(request_reference="RAD-2026-01")
+        batch.boxes.add(eligible, not_yet)
+        with self.assertRaises(ValidationError):
+            batch.finalize(self.officer)
+        batch.boxes.remove(not_yet)
+        batch.nap_authority_no, batch.nap_authority_date = "NAP-123", datetime.date(2026, 11, 1)
+        batch.method, batch.disposed_on, batch.witnessed_by = "SHREDDING", datetime.date(2026, 11, 20), "A. Witness"
+        batch.save()
+        batch.finalize(self.officer)
+        eligible.refresh_from_db()
+        self.assertEqual(eligible.status, Box.Status.DISPOSED)
+        self.assertTrue(eligible.movements.filter(action="DISPOSED").exists())
+
+    def test_disposal_report_excludes_provisional(self):
+        self.box()
+        self.client.force_login(self.officer)
+        r = self.client.get(reverse("registry:disposal"))
+        self.assertContains(r, "No boxes are eligible")
+
+
+class PagesTests(Base):
+    def test_labels_render_qr(self):
+        b = self.box()
+        self.client.force_login(self.custodian)
+        for kind in ("box", "binder", "magazine"):
+            r = self.client.get(reverse("registry:labels"), {"type": kind, "ids": str(b.pk)})
+            self.assertContains(r, "<svg")
+            self.assertContains(r, b.box_id)
+
+    def test_dashboard_and_inventory(self):
+        self.box()
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.get("/").status_code, 200)
+        r = self.client.get(reverse("registry:series_inventory"), {"format": "csv"})
+        self.assertIn(b"S-001", r.content)
+
+    def test_dashboard_requires_login(self):
+        self.assertEqual(self.client.get("/").status_code, 302)
+
+
+class ImportTests(TestCase):
+    def test_import_phase1_template_skips_examples(self):
+        out = StringIO()
+        call_command("import_register", str(PHASE1), stdout=out)
+        self.assertEqual(Campus.objects.get().code, "06")
+        self.assertEqual(Office.objects.count(), 5)
+        self.assertEqual(RecordSeries.objects.count(), 0)
+        self.assertEqual(Box.objects.count(), 0)
+
+    def test_import_filled_register(self):
+        tmp = Path(tempfile.mkdtemp()) / "filled.xlsx"
+        shutil.copy(PHASE1, tmp)
+        wb = load_workbook(tmp)
+        s = wb["Series"]
+        for col, v in zip("ABDEFGHJK", ["S-010", "Travel orders", "HR", "GRDS", "[item 1]", 1, 4, "Dispose", "Approved"]):
+            s[f"{col}4"] = v
+        s["A5"], s["B5"], s["D5"], s["E5"], s["F5"], s["K5"] = "S-011", "QMS manuals", "QMS", "ISO procedure", "QP-01", "Approved"
+        b = wb["Boxes"]
+        for col, v in {"C": "HR", "D": 2026, "E": 7, "F": "Lever arch binder", "G": "S-010", "I": datetime.date(2018, 1, 1),
+                       "J": datetime.date(2018, 12, 31), "P": "Confidential", "Q": "Bldg A / Rm 2 / Rack 3 / Shelf 4", "S": "In storage"}.items():
+            b[f"{col}3"] = v
+        f = wb["Folders"]
+        f["A3"], f["B3"], f["C3"] = "06-HR-2026-0007", 1, "Travel orders Jan-Jun"
+        m = wb["Movements"]
+        m["A3"], m["B3"], m["C3"], m["D3"] = datetime.date(2026, 11, 2), "06-HR-2026-0007", "Retrieved", "Audit team"
+        wb.save(tmp)
+
+        out = StringIO()
+        call_command("import_register", str(tmp), stdout=out)
+        box = Box.objects.get(box_id="06-HR-2026-0007")
+        self.assertEqual(box.container, "BINDER")
+        self.assertEqual(box.access, "CONFIDENTIAL")
+        self.assertEqual((box.building, box.room, box.rack, box.shelf), ("A", "2", "3", "4"))
+        self.assertEqual(box.status, "IN_STORAGE")  # sheet status wins over movement history
+        self.assertEqual(box.eligible_year, 2023)
+        self.assertEqual(box.folders.count(), 1)
+        self.assertEqual(box.movements.count(), 1)
+        self.assertEqual(RecordSeries.objects.get(code="S-011").retention_status, "PROVISIONAL")
+        self.assertIn("S-011: imported as Provisional", out.getvalue())
+        call_command("import_register", str(tmp), stdout=StringIO())  # re-run is idempotent
+        self.assertEqual(Box.objects.count(), 1)
+        self.assertEqual(Movement.objects.count(), 1)
+
+    def test_dry_run_saves_nothing(self):
+        call_command("import_register", str(PHASE1), "--dry-run", stdout=StringIO())
+        self.assertEqual(Campus.objects.count(), 0)

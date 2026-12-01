@@ -1,0 +1,47 @@
+{% extends "registry/base.html" %}
+{% block content %}
+<h1>Dashboard</h1>
+<p class="sub">{{ AGENCY_NAME }}</p>
+
+<form class="card row" method="get" style="margin-bottom:16px">
+<label style="flex:1 1 260px">Go to box ID<input name="q" value="{{ q }}" placeholder="06-ADMIN-2026-0001" class="mono"></label>
+<button class="btn primary" type="submit" style="align-self:flex-end">Open</button>
+<a class="btn" style="align-self:flex-end" href="{% url 'admin:registry_box_add' %}">Add box</a>
+</form>
+
+<div class="grid stats" style="margin-bottom:16px">
+<div class="card stat"><div class="n">{{ stats.boxes }}</div><div class="l">Boxes in custody</div></div>
+<div class="card stat"><div class="n">{{ stats.provisional }}</div><div class="l">With provisional retention</div></div>
+<div class="card stat"><div class="n">{{ stats.eligible }}</div><div class="l">Eligible for a disposal request</div></div>
+<div class="card stat"><div class="n">{{ stats.checked_out }}</div><div class="l">Checked out{% if stats.overdue %} · <b style="color:var(--warn)">{{ stats.overdue }} overdue</b>{% endif %}</div></div>
+<div class="card stat"><div class="n">{{ stats.series }}</div><div class="l">Records series</div></div>
+</div>
+
+<div class="grid two">
+<section class="card">
+<h2>Checked out</h2>
+{% if checked_out %}
+<div class="scroll"><table>
+<thead><tr><th>Box</th><th>With</th><th>Due back</th></tr></thead>
+<tbody>{% for b in checked_out %}<tr>
+<td><a class="mono" href="{{ b.get_absolute_url }}">{{ b.box_id }}</a></td>
+<td>{{ b.last_retrieval.person|default:"–" }}{% if b.last_retrieval.person_office %}<br><small>{{ b.last_retrieval.person_office }}</small>{% endif %}</td>
+<td>{{ b.last_retrieval.expected_return|date:"Y-m-d"|default:"–" }}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="sub" style="margin:0">Nothing checked out.</p>{% endif %}
+</section>
+<section class="card">
+<h2>Recent movements</h2>
+{% if recent %}
+<div class="scroll"><table>
+<thead><tr><th>When</th><th>Box</th><th>Action</th><th>By</th></tr></thead>
+<tbody>{% for m in recent %}<tr>
+<td>{{ m.logged_at|date:"Y-m-d H:i" }}</td>
+<td><a class="mono" href="{{ m.box.get_absolute_url }}">{{ m.box.box_id }}</a></td>
+<td>{{ m.get_action_display }}</td>
+<td>{{ m.logged_by.get_username|default:"–" }}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="sub" style="margin:0">No movements yet.</p>{% endif %}
+</section>
+</div>
+{% endblock %}

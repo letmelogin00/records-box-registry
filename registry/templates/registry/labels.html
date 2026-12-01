@@ -1,0 +1,95 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Labels · {{ kind_name }}</title>
+<style>
+@page { size: {{ w }}mm {{ h }}mm; margin: 0; }
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000;background:#eef0f3}
+.bar{position:sticky;top:0;background:#1d3b6e;color:#fff;padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;z-index:1}
+.bar a,.bar button{min-height:40px;padding:0 14px;border-radius:6px;border:1px solid #fff;background:transparent;color:#fff;font:600 14px Arial;display:inline-flex;align-items:center;text-decoration:none;cursor:pointer}
+.bar a.on{background:#fff;color:#1d3b6e}
+.bar button{background:#fff;color:#1d3b6e;margin-left:auto}
+.sheet{padding:16px;display:flex;flex-wrap:wrap;gap:16px}
+.label{width:{{ w }}mm;height:{{ h }}mm;background:#fff;overflow:hidden;outline:1px dashed #6b7280;page-break-after:always;break-after:page;display:flex}
+.mono{font-family:"Courier New",monospace}
+.agency{font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.disp{background:#000;color:#fff;font-weight:700;padding:1mm 1.5mm}
+.muted{color:#333}
+/* storage box 100x70 */
+.label.box{padding:3.5mm;gap:3mm}
+.label.box .txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1mm}
+.label.box .agency{font-size:6.5pt;color:#1d3b6e}
+.label.box .off{font-size:6.5pt}
+.label.box .id{font-size:14pt;font-weight:700}
+.label.box .ser{font-size:9pt;font-weight:700;line-height:1.15;max-height:3.5em;overflow:hidden}
+.label.box .dt{font-size:8pt}
+.label.box .ret{font-size:6.5pt}
+.label.box .disp{font-size:7.5pt;margin-top:auto}
+.label.box .q{display:flex;flex-direction:column;align-items:center;gap:1mm;font-size:7pt;font-weight:700}
+/* binder 58x190 and magazine 80x150 */
+.label.binder,.label.magazine{flex-direction:column}
+.label .band{background:#1d3b6e;color:#fff;padding:3mm}
+.label .body{flex:1;min-height:0;padding:3mm;display:flex;flex-direction:column;gap:1.5mm;overflow:hidden}
+.label .foot{padding:0 3mm 3mm;display:flex;flex-direction:column;align-items:center;gap:1mm;font-weight:700}
+.label.binder .agency{font-size:7.5pt}.label.binder .off{font-size:7pt}
+.label.binder .id{font-size:12pt;font-weight:700;word-break:break-all}
+.label.binder .ser{font-size:12pt;font-weight:700;line-height:1.15}
+.label.binder .dt{font-size:10pt}.label.binder .ret,.label.binder .loc{font-size:7.5pt}
+.label.binder .disp{font-size:9pt;margin-top:auto}.label.binder .foot{font-size:8pt}
+.label.magazine .agency{font-size:8pt}.label.magazine .off{font-size:7.5pt}
+.label.magazine .id{font-size:17pt;font-weight:700}
+.label.magazine .ser{font-size:13pt;font-weight:700;line-height:1.15}
+.label.magazine .dt{font-size:10.5pt}.label.magazine .ret,.label.magazine .loc{font-size:8pt}
+.label.magazine .disp{font-size:10pt;margin-top:auto}.label.magazine .foot{font-size:8.5pt}
+@media print{
+  body{background:#fff}
+  .bar{display:none}
+  .sheet{padding:0;display:block}
+  .label{outline:none}
+}
+</style>
+</head>
+<body>
+<div class="bar">
+<strong style="margin-right:8px">{{ boxes|length }} label{{ boxes|length|pluralize }}</strong>
+{% for k, t in types.items %}<a href="?type={{ k }}&amp;ids={{ ids }}" class="{% if k == kind %}on{% endif %}">{{ t.0 }} ({{ t.1 }}×{{ t.2 }} mm)</a>{% endfor %}
+<button type="button" onclick="window.print()">Print</button>
+</div>
+<div class="sheet">
+{% for b in boxes %}
+{% if kind == "box" %}
+<div class="label box">
+<div class="txt">
+<div class="agency">{{ AGENCY_NAME }}</div>
+<div class="off muted">Campus {{ b.campus.code }} · {{ b.office.name }}</div>
+<div class="id mono">{{ b.box_id }}</div>
+<div class="ser">{{ b.series.title }}</div>
+<div class="dt">{{ b.dates_display }}</div>
+<div class="ret muted">{{ b.retention_line }}</div>
+<div class="disp">{{ b.disposal_text }}</div>
+</div>
+<div class="q">{{ b.qr }}<span>{{ b.get_access_display }}</span></div>
+</div>
+{% else %}
+<div class="label {{ kind }}">
+<div class="band"><div class="agency">{{ AGENCY_NAME }}</div><div class="off">Campus {{ b.campus.code }} · {{ b.office.name }}</div></div>
+<div class="body">
+<div class="id mono">{{ b.box_id }}</div>
+<div class="ser">{{ b.series.title }}</div>
+<div class="dt">{{ b.dates_display }}</div>
+<div class="ret muted">{{ b.retention_line }}</div>
+<div class="loc muted">{{ b.location }}</div>
+<div class="disp">{{ b.disposal_text }}</div>
+</div>
+<div class="foot">{{ b.qr }}<span>{{ b.get_access_display }}</span></div>
+</div>
+{% endif %}
+{% empty %}
+<p style="padding:16px">No boxes selected. Pick boxes in the Boxes list and choose a "Print labels" action.</p>
+{% endfor %}
+</div>
+</body>
+</html>

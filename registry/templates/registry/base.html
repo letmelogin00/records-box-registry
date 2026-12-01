@@ -1,0 +1,32 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Records Box Registry{% endblock %}</title>
+<link rel="stylesheet" href="{% static 'registry/app.css' %}">
+{% block head %}{% endblock %}
+</head>
+<body>
+<header class="top"><div class="in">
+<a class="brand" href="{% url 'registry:dashboard' %}">Records Box Registry</a>
+{% if user.is_authenticated %}
+<nav aria-label="Main">
+<a href="{% url 'registry:dashboard' %}">Dashboard</a>
+<a href="{% url 'admin:registry_box_changelist' %}">Boxes</a>
+<a href="{% url 'admin:registry_recordseries_changelist' %}">Series</a>
+<a href="{% url 'admin:registry_movement_changelist' %}">Movements</a>
+<a href="{% url 'registry:series_inventory' %}">Series inventory</a>
+{% if perms.registry.view_disposalbatch %}<a href="{% url 'registry:disposal' %}">Disposal</a>{% endif %}
+<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link" type="submit">Sign out ({{ user.get_username }})</button></form>
+</nav>
+{% else %}
+<nav aria-label="Main"><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Sign in</a></nav>
+{% endif %}
+</div></header>
+<main>
+{% if messages %}<ul class="msgs">{% for m in messages %}<li class="{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

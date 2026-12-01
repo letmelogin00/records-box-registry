@@ -1,0 +1,23 @@
+{% extends "registry/base.html" %}
+{% block title %}Series inventory{% endblock %}
+{% block content %}
+<h1>Series inventory</h1>
+<p class="sub">One row per records series, with boxes still in custody. Use it as the basis of the Records Inventory and Appraisal behind your draft RDS.</p>
+<div class="row" style="margin-bottom:16px"><a class="btn primary" href="?format=csv">Download CSV</a></div>
+<div class="card scroll">
+<table>
+<thead><tr><th>Series</th><th>Office</th><th class="num">Boxes</th><th class="num">Volume (cu. m)</th><th>Date range</th><th>Retention source</th><th class="num">Retention</th><th>Disposition</th><th>Status</th></tr></thead>
+<tbody>{% for s in rows %}<tr>
+<td><b>{{ s.code }}</b> · {{ s.title }}</td>
+<td>{{ s.office.code|default:"–" }}</td>
+<td class="num">{{ s.n_boxes }}</td>
+<td class="num">{{ s.volume|default:"–" }}</td>
+<td>{% if s.earliest %}{{ s.earliest|date:"M Y" }} – {{ s.latest|date:"M Y" }}{% else %}–{% endif %}</td>
+<td>{{ s.get_retention_source_display }} {{ s.source_reference }}</td>
+<td class="num">{% if s.total_retention %}{{ s.total_retention }} yrs{% else %}–{% endif %}</td>
+<td>{{ s.get_final_disposition_display }}</td>
+<td>{% if s.is_approved %}<span class="badge ok">Approved</span>{% else %}<span class="badge warn">Provisional</span>{% endif %}</td>
+</tr>{% empty %}<tr><td colspan="9">No series yet.</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+{% endblock %}

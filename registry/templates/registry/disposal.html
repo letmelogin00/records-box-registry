@@ -1,0 +1,27 @@
+{% extends "registry/base.html" %}
+{% block title %}Eligible for disposal{% endblock %}
+{% block content %}
+<h1>Eligible for a disposal request</h1>
+<p class="sub">Boxes in storage whose series has <b>approved</b> retention and whose retention period has ended. This list supports a Request for Authority to Dispose. Nothing may be destroyed until NAP grants authority. Then record it as a disposal batch.</p>
+<div class="row" style="margin-bottom:16px">
+<a class="btn primary" href="?format=csv">Download CSV</a>
+{% if perms.registry.add_disposalbatch %}<a class="btn" href="{% url 'admin:registry_disposalbatch_add' %}">New disposal batch</a>{% endif %}
+</div>
+<div class="card scroll">
+{% if boxes %}
+<table>
+<thead><tr><th>Box ID</th><th>Series</th><th>Item no.</th><th>Dates</th><th class="num">Retention</th><th>Disposition</th><th>Eligible after</th><th>Location</th></tr></thead>
+<tbody>{% for b in boxes %}<tr>
+<td><a class="mono" href="{{ b.get_absolute_url }}">{{ b.box_id }}</a></td>
+<td>{{ b.series.code }} · {{ b.series.title }}</td>
+<td>{{ b.series.get_retention_source_display }} {{ b.series.source_reference }}</td>
+<td>{{ b.dates_display }}</td>
+<td class="num">{{ b.series.total_retention }} yrs</td>
+<td>{{ b.series.get_final_disposition_display }}</td>
+<td>Dec {{ b.eligible_year }}</td>
+<td>{{ b.location }}</td>
+</tr>{% endfor %}</tbody>
+</table>
+{% else %}<p style="margin:0">No boxes are eligible. Boxes with provisional retention never appear here.</p>{% endif %}
+</div>
+{% endblock %}

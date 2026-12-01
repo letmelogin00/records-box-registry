@@ -1,0 +1,11 @@
+{% extends "registry/base.html" %}
+{% block title %}{{ box_id }}{% endblock %}
+{% block content %}
+<div class="scan">
+<div class="hero"><div style="font-size:13px;font-weight:600;letter-spacing:.1em;text-transform:uppercase">{{ access }} box</div><div class="id mono">{{ box_id }}</div></div>
+<div class="card">
+<p style="margin-top:0">Sign in to see this box's contents and location.</p>
+<a class="btn primary" href="{% url 'login' %}?next={{ request.path|urlencode }}">Sign in</a>
+</div>
+</div>
+{% endblock %}

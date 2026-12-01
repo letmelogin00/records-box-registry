@@ -1,0 +1,58 @@
+{% extends "registry/base.html" %}
+{% block title %}{{ box.box_id }}{% endblock %}
+{% block content %}
+<div class="scan">
+<div class="hero">
+<div class="row" style="justify-content:space-between"><span style="font-size:13px;font-weight:600;letter-spacing:.1em;text-transform:uppercase">{{ box.get_container_display }}</span><span class="badge" style="background:#fff;color:var(--accent);border-color:#fff">{{ box.get_status_display }}</span></div>
+<div class="id mono">{{ box.box_id }}</div>
+<div style="font-size:17px;font-weight:600">{{ box.series.title }}</div>
+<div style="font-size:14px;opacity:.9">Campus {{ box.campus.code }} · {{ box.office.name }}</div>
+</div>
+
+<section class="kv">
+<div><div class="k">Inclusive dates</div><div class="v">{{ box.dates_display }}</div></div>
+<div><div class="k">Access</div><div class="v">{{ box.get_access_display }}</div></div>
+<div><div class="k">Location</div><div class="v">{{ box.location|default:"Not set" }}</div></div>
+<div><div class="k">Retention</div><div class="v">{{ box.retention_line }}</div></div>
+</section>
+
+<section class="disposal">{{ box.disposal_text }}</section>
+
+{% if last_out %}
+<section class="card">Checked out to <b>{{ last_out.person }}</b>{% if last_out.person_office %} ({{ last_out.person_office }}){% endif %} on {{ last_out.logged_at|date:"Y-m-d" }}{% if last_out.expected_return %}, due back {{ last_out.expected_return|date:"Y-m-d" }}{% endif %}.</section>
+{% endif %}
+
+{% if can_log and box.status == "IN_STORAGE" %}
+<section class="card">
+<details><summary>Log retrieval</summary>
+<form method="post" action="{% url 'registry:log_movement' box.box_id %}" class="grid" style="gap:10px">
+{% csrf_token %}<input type="hidden" name="action" value="RETRIEVED">
+<label>Person taking the box<input name="person" required></label>
+<label>Their office<input name="person_office"></label>
+<label>Purpose / reference<input name="purpose"></label>
+<label>Expected return<input type="date" name="expected_return"></label>
+<button class="btn primary" type="submit">Log retrieval</button>
+</form></details>
+</section>
+{% elif can_log and box.status == "CHECKED_OUT" %}
+<section><form method="post" action="{% url 'registry:log_movement' box.box_id %}">{% csrf_token %}<input type="hidden" name="action" value="RETURNED"><button class="btn primary" type="submit" style="width:100%">Log return to shelf</button></form></section>
+{% endif %}
+
+<section class="card">
+<h2>Contents ({{ folders|length }} folder{{ folders|length|pluralize }})</h2>
+{% if folders %}<div class="scroll"><table>
+<thead><tr><th class="num">No.</th><th>Description</th><th>Dates</th></tr></thead>
+<tbody>{% for f in folders %}<tr><td class="num mono">{{ f.number|stringformat:"02d" }}</td><td>{{ f.description }}{% if f.contains_personal_data %} <span class="badge warn">Personal data</span>{% endif %}</td><td>{{ f.date_from|date:"M Y"|default:"" }}{% if f.date_to %} – {{ f.date_to|date:"M Y" }}{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="sub" style="margin:0">No folders listed yet.</p>{% endif %}
+</section>
+
+{% if user.is_authenticated %}
+<section class="card">
+<h2>Last movements</h2>
+{% if movements %}<table><tbody>{% for m in movements %}<tr><td>{{ m.logged_at|date:"Y-m-d" }}</td><td>{{ m.get_action_display }}</td><td>{{ m.person }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="sub" style="margin:0">None.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if can_edit %}<a class="btn" style="width:100%" href="{% url 'admin:registry_box_change' box.pk %}">Edit box &amp; folders</a>{% endif %}
+</div>
+{% endblock %}

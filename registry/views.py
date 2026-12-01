@@ -1,0 +1,156 @@
+import csv
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required, permission_required
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Count, Max, Min, Q, Sum
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from .models import Box, Movement, RecordSeries
+from .qr import qr_svg
+
+LABEL_TYPES = {
+    # kind: (label, width mm, height mm, qr mm)
+    "box": ("Storage box window", 100, 70, 28),
+    "binder": ("Lever arch binder spine", 58, 190, 46),
+    "magazine": ("Magazine file front", 80, 150, 40),
+}
+
+
+def visible_boxes(user):
+    qs = Box.objects.select_related("series", "campus", "office")
+    if not user.has_perm("registry.view_confidential"):
+        qs = qs.exclude(access=Box.Access.CONFIDENTIAL)
+    return qs
+
+
+@login_required
+def dashboard(request):
+    q = request.GET.get("q", "").strip()
+    if q:
+        box = visible_boxes(request.user).filter(box_id__iexact=q).first()
+        if box:
+            return redirect(box)
+        messages.warning(request, f"No box with ID {q}.")
+    boxes = visible_boxes(request.user)
+    eligible = [b for b in boxes.filter(status=Box.Status.IN_STORAGE, series__retention_status=RecordSeries.Status.APPROVED) if b.is_eligible_now()]
+    today = timezone.localdate()
+    checked_out = boxes.filter(status=Box.Status.CHECKED_OUT).prefetch_related("movements")
+    overdue = []
+    for b in checked_out:
+        last = b.movements.filter(action=Movement.Action.RETRIEVED).first()
+        b.last_retrieval = last
+        if last and last.expected_return and last.expected_return < today:
+            overdue.append(b)
+    stats = {
+        "boxes": boxes.exclude(status__in=[Box.Status.DISPOSED, Box.Status.TRANSFERRED]).count(),
+        "provisional": boxes.filter(series__retention_status=RecordSeries.Status.PROVISIONAL).exclude(status__in=[Box.Status.DISPOSED, Box.Status.TRANSFERRED]).count(),
+        "eligible": len(eligible),
+        "checked_out": checked_out.count(),
+        "overdue": len(overdue),
+        "series": RecordSeries.objects.count(),
+    }
+    recent = Movement.objects.select_related("box", "logged_by").filter(box__in=boxes)[:10]
+    return render(request, "registry/dashboard.html", {"stats": stats, "checked_out": checked_out, "recent": recent, "q": q})
+
+
+def scan(request, box_id):
+    box = Box.objects.select_related("series", "campus", "office").filter(box_id=box_id).first()
+    if not box:
+        raise Http404("No such box.")
+    if not box.can_view(request.user):
+        if not request.user.is_authenticated:
+            return render(request, "registry/scan_locked.html", {"box_id": box.box_id, "access": box.get_access_display()}, status=401)
+        raise PermissionDenied("You don't have access to this box.")
+    can_log = request.user.has_perm("registry.add_movement")
+    last_out = box.movements.filter(action=Movement.Action.RETRIEVED).first() if box.status == Box.Status.CHECKED_OUT else None
+    return render(request, "registry/scan.html", {
+        "box": box,
+        "folders": box.folders.all(),
+        "movements": box.movements.select_related("logged_by")[:5],
+        "can_log": can_log,
+        "last_out": last_out,
+        "can_edit": request.user.has_perm("registry.change_box"),
+    })
+
+
+@require_POST
+@permission_required("registry.add_movement", raise_exception=True)
+def log_movement(request, box_id):
+    box = get_object_or_404(Box, box_id=box_id)
+    if not box.can_view(request.user):
+        raise PermissionDenied
+    action = request.POST.get("action")
+    if action not in (Movement.Action.RETRIEVED, Movement.Action.RETURNED):
+        raise PermissionDenied("Unsupported action.")
+    m = Movement(
+        box=box,
+        action=action,
+        person=request.POST.get("person", "").strip(),
+        person_office=request.POST.get("person_office", "").strip(),
+        purpose=request.POST.get("purpose", "").strip(),
+        expected_return=request.POST.get("expected_return") or None,
+        logged_by=request.user,
+    )
+    try:
+        m.full_clean()
+        m.save()
+        messages.success(request, f"{box.box_id}: {m.get_action_display().lower()} logged.")
+    except ValidationError as e:
+        messages.error(request, " ".join(e.messages))
+    return redirect(box)
+
+
+@login_required
+def labels(request):
+    kind = request.GET.get("type", "box")
+    if kind not in LABEL_TYPES:
+        kind = "box"
+    try:
+        ids = [int(i) for i in request.GET.get("ids", "").split(",") if i.strip()]
+    except ValueError:
+        ids = []
+    boxes = list(visible_boxes(request.user).filter(pk__in=ids).order_by("box_id"))
+    name, w, h, qr_mm = LABEL_TYPES[kind]
+    for b in boxes:
+        b.qr = qr_svg(b.scan_url, qr_mm)
+    return render(request, "registry/labels.html", {"boxes": boxes, "kind": kind, "kind_name": name, "w": w, "h": h, "types": LABEL_TYPES, "ids": ",".join(map(str, ids))})
+
+
+@login_required
+@permission_required("registry.view_disposalbatch", raise_exception=True)
+def disposal_report(request):
+    boxes = [b for b in visible_boxes(request.user).filter(status=Box.Status.IN_STORAGE, series__retention_status=RecordSeries.Status.APPROVED).order_by("series__code", "box_id") if b.is_eligible_now()]
+    if request.GET.get("format") == "csv":
+        resp = HttpResponse(content_type="text/csv")
+        resp["Content-Disposition"] = f'attachment; filename="eligible-for-disposal-{timezone.localdate()}.csv"'
+        w = csv.writer(resp)
+        w.writerow(["Box ID", "Series ID", "Records series title", "Source", "Item no.", "Inclusive dates", "Retention (yrs)", "Final disposition", "Eligible after", "Volume (cu. m)", "Location"])
+        for b in boxes:
+            s = b.series
+            w.writerow([b.box_id, s.code, s.title, s.get_retention_source_display(), s.source_reference, b.dates_display, s.total_retention, s.get_final_disposition_display(), f"Dec {b.eligible_year}", b.volume_cu_m or "", b.location])
+        return resp
+    return render(request, "registry/disposal.html", {"boxes": boxes})
+
+
+@login_required
+def series_inventory(request):
+    live = ~Q(boxes__status__in=[Box.Status.DISPOSED, Box.Status.TRANSFERRED])
+    rows = RecordSeries.objects.select_related("office").annotate(
+        n_boxes=Count("boxes", filter=live),
+        volume=Sum("boxes__volume_cu_m", filter=live),
+        earliest=Min("boxes__date_from", filter=live),
+        latest=Max("boxes__date_to", filter=live),
+    )
+    if request.GET.get("format") == "csv":
+        resp = HttpResponse(content_type="text/csv")
+        resp["Content-Disposition"] = f'attachment; filename="series-inventory-{timezone.localdate()}.csv"'
+        w = csv.writer(resp)
+        w.writerow(["Series ID", "Records series title", "Description", "Office", "No. of boxes", "Volume (cu. m)", "Earliest date", "Latest date", "Retention source", "Source reference", "Active (yrs)", "Storage (yrs)", "Final disposition", "Retention status"])
+        for s in rows:
+            w.writerow([s.code, s.title, s.description, s.office.code if s.office else "", s.n_boxes, s.volume or "", s.earliest or "", s.latest or "", s.get_retention_source_display(), s.source_reference, s.active_years or "", s.storage_years or "", s.get_final_disposition_display(), s.get_retention_status_display()])
+        return resp
+    return render(request, "registry/series_inventory.html", {"rows": rows})
