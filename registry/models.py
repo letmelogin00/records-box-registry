@@ -258,8 +258,8 @@ class Box(models.Model):
             f"Retention: {self.retention_line}",
             f"Disposal: {self.disposal_text}",
         ]
-        if self.location:
-            lines.append(f"Location: {self.location}")
+        # No location: boxes get moved, and a printed QR can't be updated.
+        # Look the box up by its ID for where it is now.
         return qr_text("\n".join(lines))
 
     @property

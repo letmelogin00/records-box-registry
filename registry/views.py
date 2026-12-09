@@ -151,15 +151,13 @@ def pick_labels(request, kind):
 def fitted_payload(box, qr_mm):
     """The box's QR payload, shortened if needed so the code still scans at qr_mm.
 
-    Text-mode payloads grow with the title. Drop the location first, then shorten
-    the title; the box ID always stays, so a scan can still find the full record.
+    Text-mode payloads grow with the title, so shorten the title; the box ID
+    always stays, so a scan can still find the full record.
     """
     data = box.qr_payload
     if fits(data, qr_mm) or settings.REGISTRY_QR_MODE == "link":
         return data
     lines = data.split("\n")
-    if lines[-1].startswith("Location: "):
-        lines = lines[:-1]
     title = lines[1] if len(lines) > 1 else ""
     while not fits("\n".join(lines), qr_mm) and len(title) > 12:
         title = title[: max(12, len(title) - 8)].rstrip()

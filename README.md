@@ -17,7 +17,7 @@ Runs on one computer with no server and no internet (internet is needed once, to
 5. The browser opens http://127.0.0.1:8000/. Close the black window (or press Ctrl+C) to stop.
 
 What's different offline:
-- **QR codes carry the box details as text** (`REGISTRY_QR_MODE=text`, the default). Any phone camera shows the box ID, series, dates, retention and location, with no app and no network. Confidential boxes show only the ID. Scanning doesn't open the app, because there's no server for a phone to reach.
+- **QR codes carry the box details as text** (`REGISTRY_QR_MODE=text`, the default). Any phone camera shows the box ID, title, period, retention and disposal, one per line, with no app and no network. Location isn't in the QR, because boxes move and a printed code can't be updated; type or scan the ID on the dashboard to see where a box is now. Confidential boxes show only the ID. Scanning doesn't open the app, because there's no server for a phone to reach.
 - **Finding a box:** type its ID in the dashboard's "Go to box" field, or plug in a USB QR scanner (it types like a keyboard) and scan the label into that field.
 - **Only this computer can open the app.** It listens on 127.0.0.1 only.
 - **Backups:** every start saves a copy of the database to `backups/` and keeps the latest 30. That folder is on the same disk, so **also copy `backups/` to a USB drive or another computer regularly.** To back up straight to a drive: `python manage.py backup_db --to E:\records-backups`. To restore: stop the app, then copy a backup over `db.sqlite3`.
@@ -49,7 +49,7 @@ The campus's own label format, with the box ID and QR code added. Set it up once
 | Disposition Provision | worked out from the series' approval and retention |
 | Checked by, Date checked | the box; leave blank to write by hand |
 
-Long titles shrink to fit. If a title is too long for a readable QR code, the code drops the location and shortens the title; the box ID is always kept. Print at 100% scale ("Actual size") with background graphics on, or the navy frame won't print.
+Long titles shrink to fit. If a title is too long for a readable QR code, the code shortens the title; the box ID is always kept. Print at 100% scale ("Actual size") with background graphics on, or the navy frame won't print.
 
 ### Rules the app enforces
 - **Box IDs** are `CAMPUS-OFFICE-YEAR-SEQ` (e.g. `06-ADMIN-2026-0001`). The next number is taken automatically, two people can't get the same one, and the ID can't change after saving.

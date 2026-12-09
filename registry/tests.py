@@ -324,7 +324,7 @@ class CrmuLabelTests(Base):
         data = fitted_payload(b, qr_mm)
         self.assertTrue(fits(data, qr_mm))
         self.assertTrue(data.startswith(f"BOX {b.box_id}\nDisbursement"))
-        self.assertNotIn("Location:", data)
+        self.assertNotIn("Main", b.qr_payload)  # location is never in the QR
 
     def test_seal_upload_and_label(self):
         from .admin import CampusForm
