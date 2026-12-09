@@ -1,0 +1,29 @@
+{% extends "registry/base.html" %}
+{% block title %}Print labels{% endblock %}
+{% block content %}
+<h1>Print labels</h1>
+<form method="get" class="card row" style="margin-bottom:16px">
+<label style="flex:1 1 260px">Find boxes: box ID, title or series<input name="q" value="{{ q }}" placeholder="e.g. 2026, QCE, S-001"></label>
+<input type="hidden" name="type" value="{{ kind }}">
+<button class="btn" type="submit" style="align-self:flex-end">Search</button>
+</form>
+{% if boxes %}
+<form method="get" target="_blank" class="card">
+<div class="row" style="justify-content:space-between;margin-bottom:10px">
+<label style="flex:1 1 220px">Label type<select name="type">{% for k, t in types.items %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ t.0 }} ({{ t.1 }}×{{ t.2 }} mm)</option>{% endfor %}</select></label>
+<label class="row" style="align-self:flex-end;gap:6px"><input type="checkbox" id="all" onclick="document.querySelectorAll('input[name=id]').forEach(c=>c.checked=this.checked)"> Select all shown</label>
+<button class="btn primary" type="submit" style="align-self:flex-end">Show labels</button>
+</div>
+<div class="scroll"><table>
+<thead><tr><th></th><th>Box ID</th><th>Title</th><th>Dates</th><th>Container</th></tr></thead>
+<tbody>{% for b in boxes %}<tr>
+<td><input type="checkbox" name="id" value="{{ b.pk }}" aria-label="Select {{ b.box_id }}"></td>
+<td class="mono">{{ b.box_id }}</td><td>{{ b.label_title }}</td><td>{{ b.dates_display }}</td><td>{{ b.get_container_display }}</td>
+</tr>{% endfor %}</tbody>
+</table></div>
+{% if total > boxes|length %}<p class="sub">Showing the newest {{ boxes|length }} of {{ total }}. Search to narrow the list.</p>{% endif %}
+</form>
+{% else %}
+<p class="sub">No boxes found.{% if not q %} <a href="{% url 'admin:registry_box_add' %}">Add a box</a> first.{% endif %}</p>
+{% endif %}
+{% endblock %}

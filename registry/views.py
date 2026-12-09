@@ -123,10 +123,10 @@ def labels(request):
     kind = request.GET.get("type", "crmu")
     if kind not in LABEL_TYPES:
         kind = "crmu"
-    try:
-        ids = [int(i) for i in request.GET.get("ids", "").split(",") if i.strip()]
-    except ValueError:
-        ids = []
+    raw = request.GET.get("ids", "").split(",") + request.GET.getlist("id")
+    ids = [int(i) for i in raw if i.strip().isdigit()]
+    if not ids:
+        return pick_labels(request, kind)
     # The seal is a large text field: don't copy it into every box row.
     boxes = list(visible_boxes(request.user).filter(pk__in=ids).defer("campus__seal").order_by("box_id"))
     name, w, h, qr_mm = LABEL_TYPES[kind]
@@ -135,6 +135,17 @@ def labels(request):
     seal_codes = set(Campus.objects.exclude(seal="").values_list("code", flat=True))
     missing_seal = sorted({b.campus.code for b in boxes} - seal_codes)
     return render(request, "registry/labels.html", {"missing_seal": missing_seal, "seal_codes": seal_codes, "boxes": boxes, "kind": kind, "kind_name": name, "w": w, "h": h, "types": LABEL_TYPES, "ids": ",".join(map(str, ids))})
+
+
+def pick_labels(request, kind):
+    """Choose which boxes to print: search, tick, print."""
+    q = request.GET.get("q", "").strip()
+    qs = visible_boxes(request.user).exclude(status__in=[Box.Status.DISPOSED, Box.Status.TRANSFERRED])
+    if q:
+        qs = qs.filter(Q(box_id__icontains=q) | Q(title__icontains=q) | Q(series__title__icontains=q) | Q(series__code__iexact=q))
+    total = qs.count()
+    boxes = qs.order_by("-created_at")[:300]
+    return render(request, "registry/label_pick.html", {"boxes": boxes, "total": total, "q": q, "kind": kind, "types": LABEL_TYPES})
 
 
 def fitted_payload(box, qr_mm):

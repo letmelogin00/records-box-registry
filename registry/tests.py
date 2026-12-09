@@ -347,3 +347,33 @@ class CrmuLabelTests(Base):
 
     def test_missing_seal_warns(self):
         self.assertContains(self.label(self.box()), "No seal uploaded")
+
+
+class PrintButtonTests(Base):
+    def test_picker_lists_boxes_and_prints_ticked_ones(self):
+        b1, b2 = self.box(title="QCE of the NBC No. 461"), self.box()
+        self.client.force_login(self.custodian)
+        r = self.client.get(reverse("registry:labels"))
+        self.assertContains(r, "QCE of the NBC No. 461")
+        self.assertContains(r, b2.box_id)
+        r = self.client.get(reverse("registry:labels"), {"q": "QCE"})
+        self.assertContains(r, b1.box_id)
+        self.assertNotContains(r, b2.box_id)
+        r = self.client.get(reverse("registry:labels") + f"?type=crmu&id={b1.pk}&id={b2.pk}")
+        self.assertContains(r, 'class="label crmu"', count=2)
+
+    def test_print_button_on_box_page_and_admin(self):
+        b = self.box()
+        self.client.force_login(self.officer)
+        self.assertContains(self.client.get(b.get_absolute_url()), f"?ids={b.pk}")
+        self.assertContains(self.client.get(reverse("admin:registry_box_change", args=[b.pk])), f"?ids={b.pk}")
+
+    def test_university_name_replaces_placeholder(self):
+        self.campus.university_name = "PARTIDO STATE UNIVERSITY"
+        self.campus.save()
+        b = self.box()
+        self.client.force_login(self.officer)
+        r = self.client.get(reverse("registry:labels"), {"type": "binder", "ids": b.pk})
+        self.assertContains(r, "PARTIDO STATE UNIVERSITY")
+        self.assertNotContains(r, "AGENCY / UNIVERSITY NAME")
+        self.assertContains(self.client.get(reverse("registry:dashboard")), "PARTIDO STATE UNIVERSITY")

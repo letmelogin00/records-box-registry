@@ -113,7 +113,7 @@ body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000;background:#eef0
 {% elif kind == "box" %}
 <div class="label box">
 <div class="txt">
-<div class="agency">{{ AGENCY_NAME }}</div>
+<div class="agency">{{ b.campus.university_name|default:AGENCY_NAME }}</div>
 <div class="off muted">Campus {{ b.campus.code }} · {{ b.office.name }}</div>
 <div class="id mono">{{ b.box_id }}</div>
 <div class="ser">{{ b.series.title }}</div>
@@ -125,7 +125,7 @@ body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000;background:#eef0
 </div>
 {% else %}
 <div class="label {{ kind }}">
-<div class="band"><div class="agency">{{ AGENCY_NAME }}</div><div class="off">Campus {{ b.campus.code }} · {{ b.office.name }}</div></div>
+<div class="band"><div class="agency">{{ b.campus.university_name|default:AGENCY_NAME }}</div><div class="off">Campus {{ b.campus.code }} · {{ b.office.name }}</div></div>
 <div class="body">
 <div class="id mono">{{ b.box_id }}</div>
 <div class="ser">{{ b.series.title }}</div>
@@ -138,7 +138,7 @@ body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000;background:#eef0
 </div>
 {% endif %}
 {% empty %}
-<p style="padding:16px">No boxes selected. Pick boxes in the Boxes list and choose a "Print labels" action.</p>
+<p style="padding:16px">No boxes selected. <a href="{% url 'registry:labels' %}">Choose boxes to print</a>.</p>
 {% endfor %}
 </div>
 <script>

@@ -32,7 +32,7 @@ Before switching to the web version later: set `REGISTRY_QR_MODE=link` and `REGI
 | Add/edit boxes, folders, series; movement log; disposal batches | `/admin/` (Django admin) |
 | Dashboard: counts, checked-out and overdue boxes, recent movements, jump to box ID | `/` |
 | Box page (opened by a link QR on the web version, or from the dashboard search offline); log retrieval / return | `/b/<box id>/` |
-| Label printing: CRMU label 50×160 mm (default), storage box 100×70 mm, binder spine 58×190 mm, magazine file 80×150 mm | Boxes list → select → "Print labels" action |
+| Label printing: CRMU label 50×160 mm (default), storage box 100×70 mm, binder spine 58×190 mm, magazine file 80×150 mm | **Print labels** in the top menu or dashboard (search, tick, print), the **Print label** button on a box page, or Boxes list → "Print labels" action |
 | Boxes eligible for a Request for Authority to Dispose (+ CSV) | `/disposal/` |
 | Series inventory for the Records Inventory and Appraisal / draft RDS (+ CSV) | `/series-inventory/` |
 
@@ -131,7 +131,7 @@ nginx in front with TLS (serve `/static/` from `staticfiles/`), and set:
 python manage.py test registry
 ```
 
-33 tests cover box IDs, retention and approval rules, scan-page access, movements,
+36 tests cover box IDs, retention and approval rules, scan-page access, movements,
 disposal finalization, label rendering (including the CRMU label and seal upload), offline QR text, backups and the spreadsheet import. They pass on
 SQLite and PostgreSQL 16.
 

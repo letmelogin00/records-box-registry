@@ -179,9 +179,9 @@ class BoxAdmin(admin.ModelAdmin):
     autocomplete_fields = ["series"]
     inlines = [FolderInline, MovementInline]
     actions = ["print_crmu_labels", "print_box_labels", "print_binder_labels", "print_magazine_labels"]
-    readonly_fields = ["box_id", "status", "disposal_text", "eligible_year", "qr_link"]
+    readonly_fields = ["box_id", "print_label", "status", "disposal_text", "eligible_year", "qr_link"]
     fieldsets = [
-        ("Identity", {"fields": ["box_id", ("campus", "office"), ("year", "seq"), "container"],
+        ("Identity", {"fields": [("box_id", "print_label"), ("campus", "office"), ("year", "seq"), "container"],
                       "description": "Box ID = campus-office-year-sequence. It cannot be changed once saved, because it is printed on the label."}),
         ("Records", {"fields": ["series", "title", ("date_from", "date_to"), "records_medium", "access", "volume_cu_m"]}),
         ("Retention", {"fields": ["disposal_text", "eligible_year"]}),
@@ -214,6 +214,12 @@ class BoxAdmin(admin.ModelAdmin):
     @admin.display(description="disposal")
     def disposal_text(self, obj):
         return obj.disposal_text
+
+    @admin.display(description="label")
+    def print_label(self, obj):
+        if not obj or not obj.pk:
+            return "Save the box first."
+        return format_html('<a class="button" href="{}?ids={}" target="_blank" rel="noopener">Print label</a>', reverse("registry:labels"), obj.pk)
 
     @admin.display(description="scan page")
     def qr_link(self, obj):

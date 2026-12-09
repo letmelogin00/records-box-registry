@@ -5,7 +5,7 @@
 <div class="hero">
 <div class="row" style="justify-content:space-between"><span style="font-size:13px;font-weight:600;letter-spacing:.1em;text-transform:uppercase">{{ box.get_container_display }}</span><span class="badge" style="background:#fff;color:var(--accent);border-color:#fff">{{ box.get_status_display }}</span></div>
 <div class="id mono">{{ box.box_id }}</div>
-<div style="font-size:17px;font-weight:600">{{ box.series.title }}</div>
+<div style="font-size:17px;font-weight:600">{{ box.label_title }}</div>{% if box.title %}<div style="font-size:13px;opacity:.9">Series: {{ box.series.title }}</div>{% endif %}
 <div style="font-size:14px;opacity:.9">Campus {{ box.campus.code }} · {{ box.office.name }}</div>
 </div>
 
@@ -53,6 +53,7 @@
 </section>
 {% endif %}
 
+{% if user.is_authenticated %}<a class="btn primary" style="width:100%;margin-bottom:10px" href="{% url 'registry:labels' %}?ids={{ box.pk }}" target="_blank" rel="noopener">Print label</a>{% endif %}
 {% if can_edit %}<a class="btn" style="width:100%" href="{% url 'admin:registry_box_change' box.pk %}">Edit box &amp; folders</a>{% endif %}
 </div>
 {% endblock %}

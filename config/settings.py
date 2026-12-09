@@ -118,7 +118,8 @@ if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
 
 # --- Registry settings ---------------------------------------------------
-AGENCY_NAME = env("REGISTRY_AGENCY_NAME", "[AGENCY / UNIVERSITY NAME]")
+# Optional. If blank, the university name set in Admin > Campuses is used.
+AGENCY_NAME = env("REGISTRY_AGENCY_NAME", "")
 # Public address that QR codes point to, e.g. https://records.example.edu.ph
 # The scan page for a box is <REGISTRY_BASE_URL>/b/<box id>/
 REGISTRY_BASE_URL = env("REGISTRY_BASE_URL", "http://localhost:8000").rstrip("/")
