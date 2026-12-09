@@ -28,7 +28,7 @@ BOX_ID_RE = re.compile(r"[A-Za-z0-9]+-[A-Za-z0-9-]+-\d{4}-\d{4,}")
 
 
 def extract_box_id(text):
-    """Accept a typed box ID, a scanned text QR ("BOX 06-... | ..."), or a scan-page link."""
+    """Accept a typed box ID, a scanned text QR ("BOX 06-...", then details), or a scan-page link."""
     m = BOX_ID_RE.search(text or "")
     return m.group(0).upper() if m else (text or "").strip()
 
@@ -157,15 +157,15 @@ def fitted_payload(box, qr_mm):
     data = box.qr_payload
     if fits(data, qr_mm) or settings.REGISTRY_QR_MODE == "link":
         return data
-    parts = data.split(" | ")
-    if parts[-1].startswith("Loc: "):
-        parts = parts[:-1]
-    title = parts[1] if len(parts) > 1 else ""
-    while not fits(" | ".join(parts), qr_mm) and len(title) > 12:
+    lines = data.split("\n")
+    if lines[-1].startswith("Location: "):
+        lines = lines[:-1]
+    title = lines[1] if len(lines) > 1 else ""
+    while not fits("\n".join(lines), qr_mm) and len(title) > 12:
         title = title[: max(12, len(title) - 8)].rstrip()
-        parts[1] = title + "…"
-    data = " | ".join(parts)
-    return data if fits(data, qr_mm) else parts[0]
+        lines[1] = title + "..."
+    data = "\n".join(lines)
+    return data if fits(data, qr_mm) else lines[0]
 
 
 @login_required

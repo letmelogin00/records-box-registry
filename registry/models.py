@@ -6,6 +6,15 @@ from django.urls import reverse
 from django.utils import timezone
 
 
+# USB QR scanners type what they read like a keyboard and often garble
+# characters outside plain ASCII, so the punctuation we add is kept plain.
+QR_PUNCTUATION = str.maketrans({"–": "-", "—": "-", "·": ",", "‘": "'", "’": "'", "“": '"', "”": '"', "…": "..."})
+
+
+def qr_text(text):
+    return text.replace(" · ", ", ").translate(QR_PUNCTUATION)
+
+
 def current_year():
     return timezone.localdate().year
 
@@ -236,14 +245,22 @@ class Box(models.Model):
         """What the label's QR code contains (see REGISTRY_QR_MODE)."""
         if settings.REGISTRY_QR_MODE == "link":
             return self.scan_url
-        # Agency name is printed on the label, so it's left out to keep the code small.
+        # One item per line, so a phone shows it as a readable list. The agency
+        # name is printed on the label, so it's left out to keep the code small.
+        # Line 1 is always the box ID and line 2 the title (see views.fitted_payload).
         head = f"BOX {self.box_id}"
         if self.access == self.Access.CONFIDENTIAL:
-            return f"{head} | CONFIDENTIAL - ask the Records Officer"
-        parts = [head, self.label_title, self.dates_display, self.retention_line, self.disposal_text]
+            return f"{head}\nCONFIDENTIAL - ask the Records Officer"
+        lines = [
+            head,
+            self.label_title,
+            f"Period: {self.dates_display}",
+            f"Retention: {self.retention_line}",
+            f"Disposal: {self.disposal_text}",
+        ]
         if self.location:
-            parts.append(f"Loc: {self.location}")
-        return " | ".join(parts)
+            lines.append(f"Location: {self.location}")
+        return qr_text("\n".join(lines))
 
     @property
     def volume_display(self):

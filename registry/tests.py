@@ -234,8 +234,10 @@ class ImportTests(TestCase):
 class OfflineModeTests(Base):
     def test_text_qr_carries_details_without_a_server(self):
         b = self.box()
-        self.assertTrue(b.qr_payload.startswith(f"BOX {b.box_id} | "))
-        self.assertIn("PROVISIONAL – DO NOT DISPOSE", b.qr_payload)
+        self.assertEqual(b.qr_payload.split("\n"), [
+            f"BOX {b.box_id}", "Office memoranda", "Period: Jan 2019 - Dec 2019",
+            "Retention: No RDS item yet, retention not set (Provisional)", "Disposal: PROVISIONAL - DO NOT DISPOSE"])
+        self.assertTrue(b.qr_payload.isascii())
         self.assertNotIn("http", b.qr_payload)
 
     def test_confidential_text_qr_holds_only_the_id(self):
@@ -321,7 +323,8 @@ class CrmuLabelTests(Base):
         self.assertFalse(fits(b.qr_payload, qr_mm))
         data = fitted_payload(b, qr_mm)
         self.assertTrue(fits(data, qr_mm))
-        self.assertTrue(data.startswith(f"BOX {b.box_id} | Disbursement"))
+        self.assertTrue(data.startswith(f"BOX {b.box_id}\nDisbursement"))
+        self.assertNotIn("Location:", data)
 
     def test_seal_upload_and_label(self):
         from .admin import CampusForm
