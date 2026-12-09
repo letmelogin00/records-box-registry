@@ -12,7 +12,13 @@ def current_year():
 
 class Campus(models.Model):
     code = models.CharField(max_length=10, unique=True, help_text="Short code used in box IDs, e.g. 06.")
-    name = models.CharField(max_length=200)
+    name = models.CharField(max_length=200, help_text="As printed on labels, e.g. SAN JOSE CAMPUS.")
+    # Label header, printed top to bottom under the seal.
+    university_name = models.CharField(max_length=200, blank=True)
+    college_name = models.CharField(max_length=200, blank=True)
+    unit_name = models.CharField(max_length=200, blank=True, default="CAMPUS RECORDS MANAGEMENT UNIT")
+    # Stored in the database (not as a file) so the daily database backup includes it.
+    seal = models.TextField(blank=True, editable=False, help_text="data: URI of the seal image")
 
     class Meta:
         ordering = ["code"]
@@ -70,6 +76,10 @@ class RecordSeries(models.Model):
     retention_status = models.CharField(max_length=20, choices=Status.choices, default=Status.PROVISIONAL)
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     approved_at = models.DateTimeField(null=True, blank=True)
+    utility_administrative = models.BooleanField("administrative (Adm)", default=False)
+    utility_fiscal = models.BooleanField("fiscal (F)", default=False)
+    utility_legal = models.BooleanField("legal (L)", default=False)
+    utility_archival = models.BooleanField("archival (Arc)", default=False)
     remarks = models.TextField(blank=True)
 
     class Meta:
@@ -86,6 +96,26 @@ class RecordSeries(models.Model):
         if self.active_years is None and self.storage_years is None:
             return None
         return (self.active_years or 0) + (self.storage_years or 0)
+
+    @property
+    def time_value(self):
+        """NAP time value: P (permanent) for series kept or transferred to NAP, else T (temporary)."""
+        return "P" if self.final_disposition in (self.Disposition.PERMANENT, self.Disposition.TRANSFER) else "T"
+
+    @property
+    def time_value_display(self):
+        return "Permanent" if self.time_value == "P" else "Temporary"
+
+    @property
+    def retention_reference(self):
+        if self.retention_source == self.Source.NONE:
+            return "No RDS item yet"
+        return f"{self.get_retention_source_display()} {self.source_reference}".strip()
+
+    @property
+    def utility_value(self):
+        flags = [("Adm", self.utility_administrative), ("F", self.utility_fiscal), ("L", self.utility_legal), ("Arc", self.utility_archival)]
+        return " / ".join(code for code, on in flags if on)
 
     @property
     def is_approved(self):
@@ -115,6 +145,14 @@ class Box(models.Model):
         BINDER = "BINDER", "Lever arch binder"
         MAGAZINE = "MAGAZINE", "Magazine file"
 
+    class Medium(models.TextChoices):
+        PAPER = "PAPER", "Paper"
+        ELECTRONIC = "ELECTRONIC", "Electronic (CD/DVD/USB)"
+        MICROFILM = "MICROFILM", "Microfilm"
+        AUDIOVISUAL = "AUDIOVISUAL", "Audio-visual"
+        PHOTO = "PHOTO", "Photographs"
+        MIXED = "MIXED", "Mixed"
+
     class Access(models.TextChoices):
         PUBLIC = "PUBLIC", "Public"
         RESTRICTED = "RESTRICTED", "Restricted"
@@ -133,6 +171,9 @@ class Box(models.Model):
     seq = models.PositiveIntegerField("sequence no.", blank=True, help_text="Leave blank to take the next free number.")
     container = models.CharField(max_length=20, choices=Container.choices, default=Container.STORAGE_BOX)
     series = models.ForeignKey(RecordSeries, on_delete=models.PROTECT, related_name="boxes")
+    title = models.CharField("title on label", max_length=300, blank=True,
+                             help_text="Full title of the records in this box, e.g. QCE of the NBC No. 461. Leave blank to use the series title.")
+    records_medium = models.CharField(max_length=20, choices=Medium.choices, default=Medium.PAPER)
     date_from = models.DateField("inclusive date from")
     date_to = models.DateField("inclusive date to")
     access = models.CharField(max_length=20, choices=Access.choices, default=Access.RESTRICTED)
@@ -143,6 +184,8 @@ class Box(models.Model):
     volume_cu_m = models.DecimalField("volume (cu. m)", max_digits=6, decimal_places=3, null=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.IN_STORAGE)
     labelled_on = models.DateField(null=True, blank=True)
+    checked_by = models.CharField(max_length=200, blank=True, help_text="Leave blank to write it on the printed label by hand.")
+    date_checked = models.DateField(null=True, blank=True, help_text="Leave blank to write it on the printed label by hand.")
     custodian = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="custodian_of")
     remarks = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -197,10 +240,22 @@ class Box(models.Model):
         head = f"BOX {self.box_id}"
         if self.access == self.Access.CONFIDENTIAL:
             return f"{head} | CONFIDENTIAL - ask the Records Officer"
-        parts = [head, self.series.title, self.dates_display, self.retention_line, self.disposal_text]
+        parts = [head, self.label_title, self.dates_display, self.retention_line, self.disposal_text]
         if self.location:
             parts.append(f"Loc: {self.location}")
         return " | ".join(parts)
+
+    @property
+    def volume_display(self):
+        if self.volume_cu_m is None:
+            return ""
+        from decimal import Decimal
+        v = Decimal(str(self.volume_cu_m)).normalize()
+        return f"{v:f} cu. m"
+
+    @property
+    def label_title(self):
+        return self.title.strip() or self.series.title
 
     # --- retention --------------------------------------------------------
     @property
@@ -235,8 +290,11 @@ class Box(models.Model):
     @property
     def retention_line(self):
         s = self.series
-        ref = f"{s.get_retention_source_display()} {s.source_reference}".strip()
-        yrs = f"{s.total_retention} yrs" if s.total_retention else "retention not set"
+        ref = s.retention_reference
+        if s.final_disposition == RecordSeries.Disposition.PERMANENT:
+            yrs = "permanent"
+        else:
+            yrs = f"{s.total_retention} yrs" if s.total_retention else "retention not set"
         return f"{ref} · {yrs} ({s.get_retention_status_display()})"
 
     @property

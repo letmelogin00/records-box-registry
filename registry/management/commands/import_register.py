@@ -173,6 +173,12 @@ class Command(BaseCommand):
             if not box.date_from or not box.date_to:
                 self.fail("Boxes", i, "Date from and Date to are required.")
             box.access = ACCESS.get(text(r.get("Access")), "RESTRICTED")
+            # Optional columns (added for the CRMU label); left alone when the sheet doesn't have them.
+            if "Title on label" in r:
+                box.title = text(r.get("Title on label"))[:300]
+            if "Records medium" in r:
+                medium = text(r.get("Records medium")).lower()
+                box.records_medium = next((v for v, lbl in Box.Medium.choices if medium and lbl.lower().startswith(medium)), Box.Medium.PAPER)
             loc = [re.sub(r"^(bldg\.?|building|rm\.?|room|rack|shelf)\s+", "", p.strip(), flags=re.I) for p in text(r.get("Location (Bldg / Rm / Rack / Shelf)")).split("/")]
             loc += [""] * (4 - len(loc))
             box.building, box.room, box.rack, box.shelf = [p[:40] for p in loc[:3]] + [" / ".join(loc[3:]).strip(" /")[:40]]

@@ -32,9 +32,24 @@ Before switching to the web version later: set `REGISTRY_QR_MODE=link` and `REGI
 | Add/edit boxes, folders, series; movement log; disposal batches | `/admin/` (Django admin) |
 | Dashboard: counts, checked-out and overdue boxes, recent movements, jump to box ID | `/` |
 | Box page (opened by a link QR on the web version, or from the dashboard search offline); log retrieval / return | `/b/<box id>/` |
-| Label printing: storage box 100×70 mm, binder spine 58×190 mm, magazine file 80×150 mm | Boxes list → select → "Print labels" action |
+| Label printing: CRMU label 50×160 mm (default), storage box 100×70 mm, binder spine 58×190 mm, magazine file 80×150 mm | Boxes list → select → "Print labels" action |
 | Boxes eligible for a Request for Authority to Dispose (+ CSV) | `/disposal/` |
 | Series inventory for the Records Inventory and Appraisal / draft RDS (+ CSV) | `/series-inventory/` |
+
+### CRMU label (50×160 mm)
+The campus's own label format, with the box ID and QR code added. Set it up once in **Admin › Campuses**: university name, college name, campus name (as printed, e.g. SAN JOSE CAMPUS), unit name, and upload the seal (PNG or JPG). The seal is stored in the database, so the daily backup includes it.
+
+| Label row | Comes from |
+|---|---|
+| Big title | the box's **Title on label** (e.g. *QCE of the NBC No. 461*), or the series title if blank |
+| Period Covered, Volume, Records Medium, Restriction | the box |
+| Time Value | the series' final disposition: Permanent or Transfer to NAP = Permanent, Dispose = Temporary |
+| Utility Value | the series' Adm / F / L / Arc ticks |
+| Retention Period, Active, Storage | the series (GRDS/RDS item, years) |
+| Disposition Provision | worked out from the series' approval and retention |
+| Checked by, Date checked | the box; leave blank to write by hand |
+
+Long titles shrink to fit. If a title is too long for a readable QR code, the code drops the location and shortens the title; the box ID is always kept. Print at 100% scale ("Actual size") with background graphics on, or the navy frame won't print.
 
 ### Rules the app enforces
 - **Box IDs** are `CAMPUS-OFFICE-YEAR-SEQ` (e.g. `06-ADMIN-2026-0001`). The next number is taken automatically, two people can't get the same one, and the ID can't change after saving.
@@ -116,8 +131,8 @@ nginx in front with TLS (serve `/static/` from `staticfiles/`), and set:
 python manage.py test registry
 ```
 
-26 tests cover box IDs, retention and approval rules, scan-page access, movements,
-disposal finalization, label rendering, offline QR text, backups and the spreadsheet import. They pass on
+33 tests cover box IDs, retention and approval rules, scan-page access, movements,
+disposal finalization, label rendering (including the CRMU label and seal upload), offline QR text, backups and the spreadsheet import. They pass on
 SQLite and PostgreSQL 16.
 
 ## Not built yet

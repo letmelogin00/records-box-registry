@@ -167,7 +167,7 @@ class PagesTests(Base):
     def test_labels_render_qr(self):
         b = self.box()
         self.client.force_login(self.custodian)
-        for kind in ("box", "binder", "magazine"):
+        for kind in ("crmu", "box", "binder", "magazine"):
             r = self.client.get(reverse("registry:labels"), {"type": kind, "ids": str(b.pk)})
             self.assertContains(r, "<svg")
             self.assertContains(r, b.box_id)
@@ -278,3 +278,72 @@ class BackupTests(TransactionTestCase):
             self.assertEqual(con.execute("select count(*) from registry_office").fetchone()[0], 1)
         finally:
             con.close()
+
+
+class CrmuLabelTests(Base):
+    PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
+
+    def label(self, b, kind="crmu"):
+        self.client.force_login(self.officer)
+        return self.client.get(reverse("registry:labels"), {"type": kind, "ids": str(b.pk)})
+
+    def test_label_shows_box_title_and_series_values(self):
+        self.series.final_disposition = RecordSeries.Disposition.DISPOSE
+        self.series.active_years, self.series.storage_years = 2, 3
+        self.series.utility_administrative = self.series.utility_fiscal = True
+        self.series.save()
+        b = self.box(title="QCE of the NBC No. 461", records_medium=Box.Medium.PAPER,
+                     volume_cu_m="0.050", checked_by="J. Cruz", date_checked=datetime.date(2026, 12, 1))
+        r = self.label(b)
+        for text in ("QCE of the NBC No. 461", b.box_id, "Temporary", "Adm / F", "2 yrs", "3 yrs",
+                     "0.05 cu. m", "Paper", "Restricted", "J. Cruz", "Dec 1, 2026", "PROVISIONAL – DO NOT DISPOSE"):
+            self.assertContains(r, text)
+        self.assertIn("QCE of the NBC No. 461", b.qr_payload)
+
+    def test_blank_title_falls_back_to_series(self):
+        b = self.box()
+        self.assertEqual(b.label_title, "Office memoranda")
+
+    def test_permanent_series(self):
+        self.series.final_disposition = RecordSeries.Disposition.PERMANENT
+        self.series.save()
+        b = self.box()
+        self.assertEqual(self.series.time_value, "P")
+        self.assertIn("permanent", b.retention_line)
+        self.assertNotIn("not set", b.retention_line)
+        self.assertContains(self.label(b), "<td>Permanent</td>", html=False)
+
+    def test_long_title_still_gives_a_scannable_qr(self):
+        from .qr import fits
+        from .views import LABEL_TYPES, fitted_payload
+        b = self.box(title="Disbursement vouchers with supporting documents " * 5, building="Main", room="101", rack="A", shelf="3")
+        qr_mm = LABEL_TYPES["crmu"][3]
+        self.assertFalse(fits(b.qr_payload, qr_mm))
+        data = fitted_payload(b, qr_mm)
+        self.assertTrue(fits(data, qr_mm))
+        self.assertTrue(data.startswith(f"BOX {b.box_id} | Disbursement"))
+
+    def test_seal_upload_and_label(self):
+        from .admin import CampusForm
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        form = CampusForm(instance=self.campus, data={"code": "06", "name": "SAN JOSE CAMPUS", "unit_name": "CRMU"},
+                          files={"seal_upload": SimpleUploadedFile("seal.png", self.PNG)})
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        b = self.box()
+        r = self.label(b)
+        self.assertContains(r, reverse("registry:seal", args=["06"]))
+        self.assertNotContains(r, "No seal uploaded")
+        img = self.client.get(reverse("registry:seal", args=["06"]))
+        self.assertEqual(img["Content-Type"], "image/png")
+        self.assertEqual(img.content, self.PNG)
+
+    def test_seal_rejects_non_images(self):
+        from .admin import CampusForm
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        form = CampusForm(instance=self.campus, data={"code": "06", "name": "X"},
+                          files={"seal_upload": SimpleUploadedFile("seal.svg", b"<svg onload=alert(1)>")})
+        self.assertFalse(form.is_valid())
+
+    def test_missing_seal_warns(self):
+        self.assertContains(self.label(self.box()), "No seal uploaded")

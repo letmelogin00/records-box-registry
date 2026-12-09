@@ -1,6 +1,8 @@
+import base64
 import csv
 import re
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -10,11 +12,12 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .models import Box, Movement, RecordSeries
-from .qr import qr_svg
+from .models import Box, Campus, Movement, RecordSeries
+from .qr import fits, qr_svg
 
 LABEL_TYPES = {
     # kind: (label, width mm, height mm, qr mm)
+    "crmu": ("CRMU label", 50, 160, 26),
     "box": ("Storage box window", 100, 70, 32),
     "binder": ("Lever arch binder spine", 58, 190, 46),
     "magazine": ("Magazine file front", 80, 150, 40),
@@ -117,18 +120,53 @@ def log_movement(request, box_id):
 
 @login_required
 def labels(request):
-    kind = request.GET.get("type", "box")
+    kind = request.GET.get("type", "crmu")
     if kind not in LABEL_TYPES:
-        kind = "box"
+        kind = "crmu"
     try:
         ids = [int(i) for i in request.GET.get("ids", "").split(",") if i.strip()]
     except ValueError:
         ids = []
-    boxes = list(visible_boxes(request.user).filter(pk__in=ids).order_by("box_id"))
+    # The seal is a large text field: don't copy it into every box row.
+    boxes = list(visible_boxes(request.user).filter(pk__in=ids).defer("campus__seal").order_by("box_id"))
     name, w, h, qr_mm = LABEL_TYPES[kind]
     for b in boxes:
-        b.qr = qr_svg(b.qr_payload, qr_mm)
-    return render(request, "registry/labels.html", {"boxes": boxes, "kind": kind, "kind_name": name, "w": w, "h": h, "types": LABEL_TYPES, "ids": ",".join(map(str, ids))})
+        b.qr = qr_svg(fitted_payload(b, qr_mm), qr_mm)
+    seal_codes = set(Campus.objects.exclude(seal="").values_list("code", flat=True))
+    missing_seal = sorted({b.campus.code for b in boxes} - seal_codes)
+    return render(request, "registry/labels.html", {"missing_seal": missing_seal, "seal_codes": seal_codes, "boxes": boxes, "kind": kind, "kind_name": name, "w": w, "h": h, "types": LABEL_TYPES, "ids": ",".join(map(str, ids))})
+
+
+def fitted_payload(box, qr_mm):
+    """The box's QR payload, shortened if needed so the code still scans at qr_mm.
+
+    Text-mode payloads grow with the title. Drop the location first, then shorten
+    the title; the box ID always stays, so a scan can still find the full record.
+    """
+    data = box.qr_payload
+    if fits(data, qr_mm) or settings.REGISTRY_QR_MODE == "link":
+        return data
+    parts = data.split(" | ")
+    if parts[-1].startswith("Loc: "):
+        parts = parts[:-1]
+    title = parts[1] if len(parts) > 1 else ""
+    while not fits(" | ".join(parts), qr_mm) and len(title) > 12:
+        title = title[: max(12, len(title) - 8)].rstrip()
+        parts[1] = title + "…"
+    data = " | ".join(parts)
+    return data if fits(data, qr_mm) else parts[0]
+
+
+@login_required
+def seal(request, code):
+    """The campus seal for labels, from the database (so backups include it)."""
+    campus = get_object_or_404(Campus, code=code)
+    if not campus.seal.startswith("data:"):
+        raise Http404("No seal uploaded.")
+    head, b64 = campus.seal.split(",", 1)
+    resp = HttpResponse(base64.b64decode(b64), content_type=head[5:].split(";")[0])
+    resp["Cache-Control"] = "max-age=300"
+    return resp
 
 
 @login_required

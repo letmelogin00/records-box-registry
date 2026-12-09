@@ -1,3 +1,6 @@
+import base64
+
+from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.http import HttpResponseRedirect
@@ -12,9 +15,64 @@ admin.site.site_title = "Records Box Registry"
 admin.site.index_title = "Records management"
 
 
+SEAL_MAX_BYTES = 2 * 1024 * 1024
+SEAL_TYPES = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
+
+
+class CampusForm(forms.ModelForm):
+    seal_upload = forms.FileField(label="Seal image", required=False,
+                                  help_text="PNG or JPG, up to 2 MB. About 400×400 pixels is enough for a 15 mm print.")
+    remove_seal = forms.BooleanField(required=False, label="Remove the current seal")
+
+    class Meta:
+        model = Campus
+        fields = ["code", "name", "university_name", "college_name", "unit_name"]
+
+    def clean_seal_upload(self):
+        f = self.cleaned_data.get("seal_upload")
+        if not f:
+            return None
+        if f.size > SEAL_MAX_BYTES:
+            raise forms.ValidationError("The image is larger than 2 MB. Save a smaller copy and upload that.")
+        data = f.read()
+        mime = next((m for magic, m in SEAL_TYPES.items() if data.startswith(magic)), None)
+        if not mime:
+            raise forms.ValidationError("Upload a PNG or JPG image.")
+        return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+
+    def save(self, commit=True):
+        obj = super().save(commit=False)
+        if self.cleaned_data.get("seal_upload"):
+            obj.seal = self.cleaned_data["seal_upload"]
+        elif self.cleaned_data.get("remove_seal"):
+            obj.seal = ""
+        if commit:
+            obj.save()
+        return obj
+
+
 @admin.register(Campus)
 class CampusAdmin(admin.ModelAdmin):
-    list_display = ["code", "name"]
+    form = CampusForm
+    list_display = ["code", "name", "has_seal"]
+    readonly_fields = ["seal_preview"]
+    fieldsets = [
+        (None, {"fields": ["code", "name"]}),
+        ("Label header", {
+            "fields": ["university_name", "college_name", "unit_name", "seal_preview", "seal_upload", "remove_seal"],
+            "description": "Printed at the top of the CRMU label, in this order: seal, university, college, campus name, unit.",
+        }),
+    ]
+
+    @admin.display(boolean=True, description="seal")
+    def has_seal(self, obj):
+        return bool(obj.seal)
+
+    @admin.display(description="current seal")
+    def seal_preview(self, obj):
+        if not obj or not obj.seal:
+            return "None uploaded."
+        return format_html('<img src="{}" alt="Seal" style="width:90px;height:90px;object-fit:contain">', reverse("registry:seal", args=[obj.code]))
 
 
 @admin.register(Office)
@@ -29,15 +87,23 @@ class RecordSeriesAdmin(admin.ModelAdmin):
     list_display = ["code", "title", "office", "retention_source", "source_reference", "total_retention", "final_disposition", "status_badge"]
     list_filter = ["retention_status", "retention_source", "final_disposition", "office"]
     search_fields = ["code", "title", "source_reference"]
-    readonly_fields = ["approved_by", "approved_at"]
+    readonly_fields = ["approved_by", "approved_at", "time_value"]
     fieldsets = [
         (None, {"fields": ["code", "title", "description", "office"]}),
         ("Retention", {
-            "fields": ["retention_source", "source_reference", ("active_years", "storage_years"), "final_disposition", "retention_status", "approved_by", "approved_at"],
+            "fields": ["retention_source", "source_reference", ("active_years", "storage_years"), "final_disposition", "time_value", "retention_status", "approved_by", "approved_at"],
             "description": "Only a Records Officer can set status to Approved, and only for GRDS or an approved Agency RDS item. Until then every label says PROVISIONAL – DO NOT DISPOSE.",
+        }),
+        ("Utility value", {
+            "fields": [("utility_administrative", "utility_fiscal", "utility_legal", "utility_archival")],
+            "description": "Tick every value that applies, as in the Records Inventory and Appraisal.",
         }),
         (None, {"fields": ["remarks"]}),
     ]
+
+    @admin.display(description="time value")
+    def time_value(self, obj):
+        return f"{obj.time_value} ({obj.time_value_display}) · follows the final disposition"
 
     @admin.display(description="status", ordering="retention_status")
     def status_badge(self, obj):
@@ -106,20 +172,22 @@ class RetentionStatusFilter(admin.SimpleListFilter):
 
 @admin.register(Box)
 class BoxAdmin(admin.ModelAdmin):
-    list_display = ["box_id", "container", "series_title", "dates_display", "access", "location", "status", "disposal_text"]
+    list_display = ["box_id", "container", "label_title", "dates_display", "access", "location", "status", "disposal_text"]
     list_filter = ["status", "access", "container", RetentionStatusFilter, "campus", "office", "year", "series"]
-    search_fields = ["box_id", "series__title", "series__code", "folders__description", "remarks"]
+    search_fields = ["box_id", "title", "series__title", "series__code", "folders__description", "remarks"]
     list_select_related = ["series", "campus", "office"]
     autocomplete_fields = ["series"]
     inlines = [FolderInline, MovementInline]
-    actions = ["print_box_labels", "print_binder_labels", "print_magazine_labels"]
+    actions = ["print_crmu_labels", "print_box_labels", "print_binder_labels", "print_magazine_labels"]
     readonly_fields = ["box_id", "status", "disposal_text", "eligible_year", "qr_link"]
     fieldsets = [
         ("Identity", {"fields": ["box_id", ("campus", "office"), ("year", "seq"), "container"],
                       "description": "Box ID = campus-office-year-sequence. It cannot be changed once saved, because it is printed on the label."}),
-        ("Records", {"fields": ["series", ("date_from", "date_to"), "access", "volume_cu_m"]}),
+        ("Records", {"fields": ["series", "title", ("date_from", "date_to"), "records_medium", "access", "volume_cu_m"]}),
         ("Retention", {"fields": ["disposal_text", "eligible_year"]}),
         ("Storage", {"fields": [("building", "room", "rack", "shelf"), "status", "labelled_on", "custodian", "qr_link"]}),
+        ("Checked", {"fields": [("checked_by", "date_checked")],
+                     "description": "Printed on the label. Leave blank to fill in by hand."}),
         (None, {"fields": ["remarks"]}),
     ]
 
@@ -135,9 +203,9 @@ class BoxAdmin(admin.ModelAdmin):
             qs = qs.exclude(access=Box.Access.CONFIDENTIAL)
         return qs
 
-    @admin.display(description="series", ordering="series__title")
-    def series_title(self, obj):
-        return obj.series.title
+    @admin.display(description="title", ordering="title")
+    def label_title(self, obj):
+        return obj.label_title
 
     @admin.display(description="dates")
     def dates_display(self, obj):
@@ -156,6 +224,10 @@ class BoxAdmin(admin.ModelAdmin):
     def _print(self, request, queryset, kind):
         ids = ",".join(str(pk) for pk in queryset.values_list("pk", flat=True))
         return HttpResponseRedirect(f"{reverse('registry:labels')}?type={kind}&ids={ids}")
+
+    @admin.action(description="Print labels: CRMU label (50×160 mm)")
+    def print_crmu_labels(self, request, queryset):
+        return self._print(request, queryset, "crmu")
 
     @admin.action(description="Print labels: storage box (100×70 mm)")
     def print_box_labels(self, request, queryset):

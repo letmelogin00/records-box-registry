@@ -44,6 +44,28 @@ body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000;background:#eef0
 .label.magazine .ser{font-size:13pt;font-weight:700;line-height:1.15}
 .label.magazine .dt{font-size:10.5pt}.label.magazine .ret,.label.magazine .loc{font-size:8pt}
 .label.magazine .disp{font-size:10pt;margin-top:auto}.label.magazine .foot{font-size:8.5pt}
+/* CRMU label 50x160: navy frame, gold inner line */
+@font-face{font-family:"Title Serif Condensed";src:url("{% static 'registry/fonts/title-serif-condensed.woff2' %}") format("woff2");font-weight:800}
+.label.crmu{--navy:#12258a;--blue:#1b2a9b;--gold:#c9a227;padding:2.2mm;background:var(--navy);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.label.crmu .in{flex:1;min-width:0;border:.7mm solid var(--gold);background:#fff;padding:2mm 2.2mm 2.2mm;display:flex;flex-direction:column;align-items:center;text-align:center}
+.label.crmu .seal{width:15mm;height:15mm;object-fit:contain;flex:none}
+.label.crmu .h1{margin-top:1mm;font-size:7.5pt;font-weight:700;line-height:1.15}
+.label.crmu .h2{font-size:5.6pt;font-weight:700;line-height:1.2}
+.label.crmu .unit{margin-top:1mm;font-size:5.6pt;font-weight:700;color:var(--blue);line-height:1.15}
+.label.crmu .tbox{flex:1;min-height:12mm;width:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:1mm 0}
+.label.crmu .title{font-family:"Title Serif Condensed","Arial Narrow",Georgia,serif;font-weight:800;color:var(--blue);line-height:1.02;font-size:30pt;text-shadow:.35mm .35mm .35mm rgba(0,0,0,.35);overflow-wrap:break-word;max-width:100%}
+.label.crmu .qr{display:flex;flex-direction:column;align-items:center;flex:none}
+.label.crmu .qr svg{display:block}
+.label.crmu .bid{font-size:8.2pt;font-weight:700;line-height:1.1;white-space:nowrap}
+.label.crmu table{margin-top:1.2mm;width:100%;border-collapse:collapse;font-size:5.8pt;line-height:1.15;text-align:left;flex:none}
+.label.crmu td{border:.2mm solid #000;padding:.45mm .9mm;vertical-align:top}
+.label.crmu td:first-child{width:1%;white-space:nowrap}
+.label.crmu td:last-child{font-weight:700}
+.label.crmu td.sub{padding-left:3.5mm}
+.label.crmu td.hand{height:4.6mm}
+.label.crmu td.disp{background:#000;color:#fff}
+.bar .warn{flex-basis:100%;font-size:13px;background:#fff3cd;color:#5c4400;padding:6px 10px;border-radius:6px}
+.bar .warn a{color:#5c4400;border:0;min-height:0;padding:0;display:inline;text-decoration:underline;background:none;font:inherit}
 @media print{
   body{background:#fff}
   .bar{display:none}
@@ -57,10 +79,38 @@ body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000;background:#eef0
 <strong style="margin-right:8px">{{ boxes|length }} label{{ boxes|length|pluralize }}</strong>
 {% for k, t in types.items %}<a href="?type={{ k }}&amp;ids={{ ids }}" class="{% if k == kind %}on{% endif %}">{{ t.0 }} ({{ t.1 }}×{{ t.2 }} mm)</a>{% endfor %}
 <button type="button" onclick="window.print()">Print</button>
+{% if kind == "crmu" and missing_seal %}<div class="warn">No seal uploaded for campus {{ missing_seal|join:", " }}. Labels print without it. Upload it in <a href="{% url 'admin:registry_campus_changelist' %}">Admin › Campuses</a>.</div>{% endif %}
 </div>
 <div class="sheet">
 {% for b in boxes %}
-{% if kind == "box" %}
+{% if kind == "crmu" %}
+<div class="label crmu">
+<div class="in">
+{% if b.campus.code in seal_codes %}<img class="seal" src="{% url 'registry:seal' b.campus.code %}" alt="">{% endif %}
+{% if b.campus.university_name %}<div class="h1">{{ b.campus.university_name }}</div>{% endif %}
+{% if b.campus.college_name %}<div class="h2">{{ b.campus.college_name }}</div>{% endif %}
+<div class="h2">{{ b.campus.name }}</div>
+{% if b.campus.unit_name %}<div class="unit">{{ b.campus.unit_name }}</div>{% endif %}
+<div class="tbox"><div class="title">{{ b.label_title }}</div></div>
+<div class="qr">{{ b.qr }}<div class="bid mono">{{ b.box_id }}</div></div>
+<table>
+<tr><td>Period Covered:</td><td>{{ b.dates_display }}</td></tr>
+<tr><td>Volume:</td><td>{{ b.volume_display }}</td></tr>
+<tr><td>Records Medium:</td><td>{{ b.get_records_medium_display }}</td></tr>
+<tr><td>Restriction:</td><td>{{ b.get_access_display }}</td></tr>
+<tr><td>Time Value:</td><td>{{ b.series.time_value_display }}</td></tr>
+<tr><td>Utility Value:</td><td>{{ b.series.utility_value }}</td></tr>
+<tr><td>Retention Period:</td><td>{{ b.series.retention_reference }}</td></tr>
+{% if b.series.final_disposition == "PERMANENT" %}<tr><td class="sub">Active / Storage</td><td>Permanent</td></tr>{% else %}
+<tr><td class="sub">Active</td><td>{% if b.series.active_years is not None %}{{ b.series.active_years }} yr{{ b.series.active_years|pluralize }}{% endif %}</td></tr>
+<tr><td class="sub">Storage</td><td>{% if b.series.storage_years is not None %}{{ b.series.storage_years }} yr{{ b.series.storage_years|pluralize }}{% endif %}</td></tr>{% endif %}
+<tr><td>Disposition Provision:</td><td class="disp">{{ b.disposal_text }}</td></tr>
+<tr><td>Checked by:</td><td class="hand">{{ b.checked_by }}</td></tr>
+<tr><td>Date checked:</td><td class="hand">{{ b.date_checked|date:"M j, Y" }}</td></tr>
+</table>
+</div>
+</div>
+{% elif kind == "box" %}
 <div class="label box">
 <div class="txt">
 <div class="agency">{{ AGENCY_NAME }}</div>
@@ -91,5 +141,19 @@ body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#000;background:#eef0
 <p style="padding:16px">No boxes selected. Pick boxes in the Boxes list and choose a "Print labels" action.</p>
 {% endfor %}
 </div>
+<script>
+// Shrink each title until it fits its space (long series titles would overflow otherwise).
+function fitTitles(){
+  document.querySelectorAll(".label.crmu .tbox").forEach(function(box){
+    var t = box.querySelector(".title"), size = 30;
+    t.style.fontSize = size + "pt";
+    while (size > 7 && (t.scrollHeight > box.clientHeight - 2 || t.scrollWidth > box.clientWidth)) {
+      size -= 0.5; t.style.fontSize = size + "pt";
+    }
+  });
+}
+(document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(fitTitles);
+window.addEventListener("beforeprint", fitTitles);
+</script>
 </body>
 </html>
